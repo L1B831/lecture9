@@ -51,6 +51,7 @@ class AnimateDebugApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      debugShowCheckedModeBanner: false,
       title: 'animate_debug',
       theme: ThemeData(colorSchemeSeed: Colors.teal),
       home: const FavoriteListPage(),
