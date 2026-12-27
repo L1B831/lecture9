@@ -1,6 +1,49 @@
 import 'package:flutter/material.dart';
+import 'dart:ui';
 
-void main() => runApp(const AnimateDebugApp());
+/* ================= 步骤三：全局异常捕获（错误条展示，不再静默白屏） =================
+ * 四段式记录（问题与调试节素材）：
+ *   现象：断网时详情页静默白屏，后台 catch 了 print 了但界面毫无反应
+ *   工具：DevTools 控制台日志 + FlutterError 回调
+ *   原因：catch 里只 print 不 setState，没切错误态、没给重试入口
+ *   修复：接住→界面反馈（错误占位+重试按钮），见 _ErrorBanner 与下文
+ */
+void main() {
+  // 同步框架异常
+  FlutterError.onError = (details) {
+    debugPrint('[全局捕获-框架] ${details.exception}');
+  };
+  // 未捕获的异步/平台异常
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('[全局捕获-异步] $error');
+    return true; // true=已处理
+  };
+  runApp(const AnimateDebugApp());
+}
+
+/// 全局错误条：供页面把捕获到的异常显示为界面内错误条
+class _ErrorBanner extends StatelessWidget {
+  final String msg;
+  final VoidCallback onRetry;
+  const _ErrorBanner({required this.msg, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      color: Colors.red[100],
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: Colors.red),
+          const SizedBox(width: 8),
+          Expanded(child: Text('加载失败：$msg')),
+          TextButton(onPressed: onRetry, child: const Text('重试')),
+        ],
+      ),
+    );
+  }
+}
 
 class AnimateDebugApp extends StatelessWidget {
   const AnimateDebugApp({super.key});
@@ -114,16 +157,36 @@ class BookRow extends StatelessWidget {
 }
 
 /// 详情页：Hero 目标页（同 tag）+ 渐显进入
-class BookDetailPage extends StatelessWidget {
+/// 同时演示：模拟断网错误条 + 隐式动画（AnimatedContainer 展开收起）
+class BookDetailPage extends StatefulWidget {
   final Book book;
   const BookDetailPage({super.key, required this.book});
 
   @override
+  State<BookDetailPage> createState() => _BookDetailPageState();
+}
+
+class _BookDetailPageState extends State<BookDetailPage> {
+  String? _error; // 断网时非空，显示错误条
+  bool _expanded = false; // 隐式动画开关
+
+  Future<void> _simulateLoad() async {
+    setState(() => _error = null);
+    await Future.delayed(const Duration(milliseconds: 600));
+    // 故意抛异常：模拟断网加载失败
+    if (!mounted) return;
+    setState(() => _error = 'SocketException: 无网络（模拟）');
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final book = widget.book;
     return Scaffold(
       appBar: AppBar(title: Text(book.title)),
       body: Column(
         children: [
+          if (_error != null)
+            _ErrorBanner(msg: _error!, onRetry: _simulateLoad),
           const SizedBox(height: 24),
           Center(
             child: Hero(
@@ -150,6 +213,34 @@ class BookDetailPage extends StatelessWidget {
           Text('作者：${book.author}'),
           const SizedBox(height: 8),
           Text('评分：${book.rating}'),
+          const SizedBox(height: 16),
+          // 自主实践：隐式动画 AnimatedContainer——点击展开/收起简介
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+              width: _expanded ? 320 : 200,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: _expanded ? Colors.teal[50] : Colors.grey[200],
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                _expanded
+                    ? '简介：《${book.title}》是 ${book.author} 所著的教学图书，评分 ${book.rating}。'
+                    : '点击展开简介',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: _simulateLoad,
+            icon: const Icon(Icons.wifi_off),
+            label: const Text('模拟断网加载'),
+          ),
         ],
       ),
     );
