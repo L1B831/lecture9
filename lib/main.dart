@@ -35,8 +35,26 @@ const demoBooks = [
   Book(6, '重构', 'Martin', 9.1, Colors.green),
 ];
 
-class FavoriteListPage extends StatelessWidget {
+class FavoriteListPage extends StatefulWidget {
   const FavoriteListPage({super.key});
+
+  @override
+  State<FavoriteListPage> createState() => _FavoriteListPageState();
+}
+
+class _FavoriteListPageState extends State<FavoriteListPage>
+    with SingleTickerProviderStateMixin {
+  // 修复：把动画控制器从 itemBuilder 内 new 出来 → 上提到 State 整页共享
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+  )..forward();
+
+  @override
+  void dispose() {
+    _c.dispose(); // 谁创建谁释放，防"controller still ticking after dispose"
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +62,10 @@ class FavoriteListPage extends StatelessWidget {
       appBar: AppBar(title: const Text('我的收藏')),
       body: ListView.builder(
         itemCount: demoBooks.length,
-        itemBuilder: (context, i) => BookRow(book: demoBooks[i]),
+        itemBuilder: (context, i) => BookRow(
+          book: demoBooks[i],
+          animation: _c, // 上提后整页共享一个控制器，滚动不再重建控制器
+        ),
       ),
     );
   }
@@ -53,12 +74,15 @@ class FavoriteListPage extends StatelessWidget {
 /// 单行卡片：点击进详情，封面用 Hero 共享元素过渡
 class BookRow extends StatelessWidget {
   final Book book;
-  const BookRow({super.key, required this.book});
+  final Animation<double> animation;
+  const BookRow({super.key, required this.book, required this.animation});
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: ListTile(
+      child: FadeTransition(
+        opacity: animation, // 整页共享控制器驱动，滚出滚回不再从头闪
+        child: ListTile(
         // Hero 源页：tag 带条目编号，避免同屏多 Hero 张冠李戴
         leading: Hero(
           tag: 'cover-${book.id}',
@@ -82,6 +106,7 @@ class BookRow extends StatelessWidget {
           MaterialPageRoute(
             builder: (_) => BookDetailPage(book: book),
           ),
+        ),
         ),
       ),
     );
